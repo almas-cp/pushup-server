@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Advanced Workout Counter</title>
+    
+    <!-- External Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/p5.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/addons/p5.sound.min.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: #000;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+        
+        #container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #000;
+        }
+        
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+        
+        canvas {
+            position: absolute !important;
+            top: 50% !important;
+            left: 50% !important;
+            transform: translate(-50%, -50%) !important;
+            object-fit: cover;
+            -webkit-transform: translate(-50%, -50%);
+        }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+        }
+        
+        .counter-display {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.85);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 12px;
+            font-size: 2.2em;
+            font-weight: 700;
+            text-align: center;
+            min-width: 200px;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .workout-info {
+            font-size: 0.4em;
+            opacity: 0.8;
+            margin-bottom: 5px;
+        }
+        
+        .status-display {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255,255,255,0.95);
+            color: #333;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 1.1em;
+            font-weight: 600;
+            text-align: center;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            max-width: 90vw;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .back-warning {
+            background: rgba(255, 0, 0, 0.9) !important;
+            color: white !important;
+        }
+        
+        .form-warning {
+            background: rgba(255, 165, 0, 0.9) !important;
+            color: white !important;
+        }
+        
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: all;
+        }
+        
+        .controls-left {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: all;
+        }
+        
+        .btn {
+            background: rgba(255,255,255,0.9);
+            border: none;
+            padding: 10px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9em;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.2);
+            min-width: 80px;
+            text-align: center;
+        }
+        
+        .btn.active {
+            background: rgba(0, 255, 0, 0.9);
+            color: white;
+        }
+        
+        .btn.difficulty-easy {
+            background: rgba(0, 255, 0, 0.9);
+            color: white;
+        }
+        
+        .btn.difficulty-medium {
+            background: rgba(255, 165, 0, 0.9);
+            color: white;
+        }
+        
+        .btn.difficulty-hard {
+            background: rgba(255, 0, 0, 0.9);
+            color: white;
+        }
+        
+        .btn:active {
+            transform: scale(0.95);
+        }
+        
+        .debug-panel {
+            position: absolute;
+            bottom: 80px;
+            left: 20px;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 0.9em;
+            font-family: monospace;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            min-width: 200px;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 1.4em;
+            text-align: center;
+            background: rgba(0,0,0,0.9);
+            padding: 24px;
+            border-radius: 16px;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            max-width: 90vw;
+        }
+        
+        /* Webkit specific optimizations */
+        @supports (-webkit-touch-callout: none) {
+            body {
+                -webkit-overflow-scrolling: touch;
+            }
+            
+            .counter-display, .status-display, .btn, .loading {
+                -webkit-transform: translateZ(0);
+                transform: translateZ(0);
+            }
+        }
+        
+        /* Responsive adjustments */
+        @media screen and (orientation: landscape) {
+            .counter-display {
+                top: 15px;
+                font-size: 1.8em;
+                padding: 10px 18px;
+            }
+            
+            .status-display {
+                bottom: 15px;
+                font-size: 1em;
+                padding: 6px 14px;
+            }
+            
+            .controls, .controls-left {
+                top: 15px;
+            }
+            
+            .controls {
+                right: 15px;
+            }
+            
+            .controls-left {
+                left: 15px;
+            }
+        }
+        
+        @media screen and (orientation: portrait) {
+            .counter-display {
+                font-size: 2.5em;
+            }
+            
+            .status-display {
+                font-size: 1.2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container">
+            <!-- p5.js canvas will be inserted here -->
+        </div>
+        
+        <div id="ui-overlay">
+            <div class="counter-display">
+                <div class="workout-info">
+                    <span id="workout-type">PUSHUPS</span> - EASY MODE
+                </div>
+                <div>Count: <span id="count">0</span></div>
+            </div>
+            
+            <div class="status-display" id="status">
+                Loading camera...
+            </div>
+            
+            <div class="debug-panel" id="debug" style="display: none;">
+                <div id="pushup-debug">
+                    <div>Elbow Angle: <span id="elbow-angle">-</span>°</div>
+                    <div>Back Angle: <span id="back-angle">-</span>°</div>
+                </div>
+                <div id="squat-debug" style="display: none;">
+                    <div>Shoulder Height: <span id="shoulder-height">-</span></div>
+                    <div>Shoulder Drop: <span id="shoulder-drop">-</span></div>
+                    <div>Down Position: <span id="down-position">-</span></div>
+                </div>
+                <div>Position: <span id="position">-</span></div>
+                <div>Video: <span id="video-dims">-</span></div>
+                <div>Canvas: <span id="canvas-dims">-</span></div>
+            </div>
+            
+            <div class="controls-left">
+                <button class="btn" id="workout-btn" onclick="toggleWorkoutType()">Switch to Squats</button>
+            </div>
+            
+            <div class="controls">
+                <button class="btn" onclick="resetCounter()">Reset</button>
+                <button class="btn" onclick="togglePose()">Toggle Pose</button>
+                <button class="btn" onclick="toggleDebug()">Debug</button>
+                <button class="btn" onclick="toggleVoice()">Voice: <span id="voice-status">ON</span></button>
+            </div>
+        </div>
+        
+        <div class="loading" id="loading">
+            <div>Initializing AI Model...</div>
+            <div style="font-size: 0.8em; margin-top: 10px; opacity: 0.8;">Please wait...</div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let video;
+        let poses = [];
+        let workoutCount = 0;
+        let showPose = true;
+        let showDebug = false;
+        let voiceEnabled = true;
+        let modelReady = false;
+        let detector;
+        let videoWidth, videoHeight;
+        let canvasWidth, canvasHeight;
+        
+        // Workout type and difficulty
+        let workoutType = 'pushups'; // 'pushups' or 'squats'
+        let difficulty = 'easy'; // Only easy mode available
+        
+        // Shared variables
+        let upPosition = false;
+        let downPosition = false;
+        let highlightBack = false;
+        let backWarningGiven = false;
+        let formWarningGiven = false;
+        
+        // Pushup-specific variables
+        let elbowAngle = 999;
+        let backAngle = 0;
+        
+        // Squat-specific variables - SHOULDER TRACKING ONLY
+        let shoulderHeight = 0;
+        let initialShoulderHeight = 0;
+        let lowestShoulderHeight = 0;
+        
+        // Coordinate transformation variables
+        let scaleX = 1, scaleY = 1, offsetX = 0, offsetY = 0;
+        
+        // Easy mode only settings
+        const difficultySettings = {
+            pushups: {
+                easy: {
+                    upAngleMin: 160, upAngleMax: 210,
+                    downAngleMin: 60, downAngleMax: 110,
+                    backAngleMin: 10, backAngleMax: 170,
+                    requireElbowAboveNose: false
+                }
+            },
+            squats: {
+                easy: {
+                    minShoulderDrop: 500,   // Minimum shoulder drop in pixels for counting
+                    shoulderMovementThreshold: 20   // Threshold for detecting movement
+                }
+            }
+        };
+        
+        // Skeleton connections with color coding
+        let edges = {
+            '5,7': 'm', '7,9': 'm', '6,8': 'c', '8,10': 'c',
+            '5,6': 'y', '5,11': 'm', '6,12': 'c', '11,12': 'y',
+            '11,13': 'm', '13,15': 'm', '12,14': 'c', '14,16': 'c'
+        };
+        
+        // Parse URL parameters to set exercise type
+        function parseUrlParameters() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const exercise = urlParams.get('exercise');
+            
+            if (exercise === 'push-up') {
+                workoutType = 'pushups';
+            } else if (exercise === 'squat') {
+                workoutType = 'squats';
+            }
+            
+            // Update UI to reflect the exercise type
+            document.getElementById('workout-type').textContent = workoutType.toUpperCase();
+            document.getElementById('workout-btn').textContent = 
+                workoutType === 'pushups' ? 'Switch to Squats' : 'Switch to Pushups';
+        }
+        
+        // Log count updates in JSON format
+        function logCount() {
+            const logData = {
+                exercise: workoutType,
+                count: workoutCount
+            };
+            console.log(JSON.stringify(logData));
+        }
+        
+        async function setup() {
+            // Parse URL parameters first
+            parseUrlParameters();
+            
+            if (voiceEnabled && 'speechSynthesis' in window) {
+                let msg = new SpeechSynthesisUtterance('Loading workout counter, please wait...');
+                window.speechSynthesis.speak(msg);
+            }
+            
+            canvasWidth = window.innerWidth;
+            canvasHeight = window.innerHeight;
+            
+            let canvas = createCanvas(canvasWidth, canvasHeight);
+            canvas.parent('canvas-container');
+            
+            const constraints = {
+                video: {
+                    facingMode: 'user',
+                    width: { ideal: 1920, min: 640 },
+                    height: { ideal: 1080, min: 480 },
+                    frameRate: { ideal: 30, min: 15 }
+                },
+                audio: false
+            };
+            
+            video = createCapture(constraints);
+            video.hide();
+            
+            video.elt.addEventListener('loadedmetadata', () => {
+                videoWidth = video.elt.videoWidth;
+                videoHeight = video.elt.videoHeight;
+                console.log(`Video resolution: ${videoWidth} x ${videoHeight}`);
+                calculateTransformations();
+            });
+            
+            await initializePoseDetection();
+            getPoses();
+        }
+        
+        function calculateTransformations() {
+            if (!videoWidth || !videoHeight) return;
+            
+            const videoAspect = videoWidth / videoHeight;
+            const canvasAspect = canvasWidth / canvasHeight;
+            
+            if (canvasAspect > videoAspect) {
+                const displayHeight = canvasHeight;
+                const displayWidth = displayHeight * videoAspect;
+                offsetX = (canvasWidth - displayWidth) / 2;
+                offsetY = 0;
+                scaleX = displayWidth / videoWidth;
+                scaleY = displayHeight / videoHeight;
+            } else {
+                const displayWidth = canvasWidth;
+                const displayHeight = displayWidth / videoAspect;
+                offsetX = 0;
+                offsetY = (canvasHeight - displayHeight) / 2;
+                scaleX = displayWidth / videoWidth;
+                scaleY = displayHeight / videoHeight;
+            }
+        }
+        
+        async function initializePoseDetection() {
+            try {
+                await tf.ready();
+                
+                const detectorConfig = {
+                    modelType: poseDetection.movenet.modelType.SINGLEPOSE_THUNDER,
+                    enableSmoothing: true,
+                    minPoseScore: 0.25
+                };
+                
+                detector = await poseDetection.createDetector(
+                    poseDetection.SupportedModels.MoveNet, 
+                    detectorConfig
+                );
+                
+                modelReady = true;
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('status').textContent = `Ready! Start doing ${workoutType}!`;
+                
+            } catch (error) {
+                console.error('Error initializing pose detection:', error);
+                document.getElementById('status').textContent = 'Error loading AI model';
+            }
+        }
+        
+        async function getPoses() {
+            if (video.elt && video.elt.videoWidth > 0 && detector) {
+                try {
+                    poses = await detector.estimatePoses(video.elt);
+                } catch (error) {
+                    console.error('Pose detection error:', error);
+                }
+            }
+            setTimeout(getPoses, 0);
+        }
+        
+        function draw() {
+            if (!video || !video.elt.videoWidth) return;
+            
+            background(220);
+            
+            push();
+            translate(canvasWidth, 0);
+            scale(-1, 1);
+            
+            if (scaleX && scaleY) {
+                image(video, offsetX, offsetY, canvasWidth - 2 * offsetX, canvasHeight - 2 * offsetY);
+            } else {
+                image(video, 0, 0, canvasWidth, canvasHeight);
+            }
+            pop();
+            
+            if (modelReady && poses && poses.length > 0) {
+                drawKeypoints();
+                if (showPose) {
+                    drawSkeleton();
+                }
+                
+                // Update based on workout type
+                if (workoutType === 'pushups') {
+                    updatePushupLogic();
+                } else if (workoutType === 'squats') {
+                    updateSquatLogic();
+                }
+                
+                if (showDebug) {
+                    updateDebugDisplay();
+                }
+            }
+        }
+        
+        function updatePushupLogic() {
+            updateArmAngle();
+            updateBackAngle();
+            inPushupUpPosition();
+            inPushupDownPosition();
+        }
+        
+        function updateSquatLogic() {
+            updateShoulderSquatMetrics();
+            processShoulderSquatMovement();
+        }
+        
+        function transformPoint(x, y) {
+            const canvasX = canvasWidth - (x * scaleX + offsetX);
+            const canvasY = y * scaleY + offsetY;
+            return { x: canvasX, y: canvasY };
+        }
+        
+        function drawKeypoints() {
+            if (poses && poses.length > 0) {
+                const pose = poses[0];
+                const keypoints = pose.keypoints;
+                
+                fill(255, 0, 0);
+                stroke(255, 255, 255);
+                strokeWeight(2);
+                
+                for (let kp of keypoints) {
+                    const { x, y, score } = kp;
+                    if (score > 0.3) {
+                        const transformed = transformPoint(x, y);
+                        circle(transformed.x, transformed.y, 12);
+                    }
+                }
+            }
+        }
+        
+        function drawSkeleton() {
+            const confidenceThreshold = 0.5;
+            
+            if (poses && poses.length > 0) {
+                const pose = poses[0];
+                const keypoints = pose.keypoints;
+                
+                for (const [key, value] of Object.entries(edges)) {
+                    const p = key.split(",");
+                    const p1 = parseInt(p[0]);
+                    const p2 = parseInt(p[1]);
+                    
+                    const kp1 = keypoints[p1];
+                    const kp2 = keypoints[p2];
+                    
+                    if (kp1.score > confidenceThreshold && kp2.score > confidenceThreshold) {
+                        const point1 = transformPoint(kp1.x, kp1.y);
+                        const point2 = transformPoint(kp2.x, kp2.y);
+                        
+                        // Highlight problematic areas
+                        if (highlightBack && isBackConnection(p1, p2)) {
+                            strokeWeight(6);
+                            stroke(255, 0, 0);
+                        } else {
+                            strokeWeight(3);
+                            stroke(0, 255, 0);
+                        }
+                        
+                        line(point1.x, point1.y, point2.x, point2.y);
+                    }
+                }
+            }
+        }
+        
+        function isBackConnection(p1, p2) {
+            return ((p1 == 11) || ((p1 == 6) && (p2 == 12)) || (p1 == 13) || (p2 == 12));
+        }
+        
+        // Pushup-specific functions (unchanged)
+        function updateArmAngle() {
+            if (!poses || poses.length === 0) return;
+            
+            const leftWrist = poses[0].keypoints[9];
+            const leftShoulder = poses[0].keypoints[5];
+            const leftElbow = poses[0].keypoints[7];
+            
+            if (leftWrist.score > 0.3 && leftElbow.score > 0.3 && leftShoulder.score > 0.3) {
+                const angle = (
+                    Math.atan2(leftWrist.y - leftElbow.y, leftWrist.x - leftElbow.x) - 
+                    Math.atan2(leftShoulder.y - leftElbow.y, leftShoulder.x - leftElbow.x)
+                ) * (180 / Math.PI);
+                elbowAngle = angle;
+            }
+        }
+        
+        function inPushupUpPosition() {
+            const settings = difficultySettings.pushups[difficulty];
+            
+            if (elbowAngle > settings.upAngleMin && elbowAngle < settings.upAngleMax) {
+                if (downPosition && !upPosition) {
+                    workoutCount++;
+                    document.getElementById('count').textContent = workoutCount;
+                    document.getElementById('status').textContent = `Pushup complete! Total: ${workoutCount}`;
+                    
+                    // Log count update in JSON format
+                    logCount();
+                    
+                    if (voiceEnabled) {
+                        let msg = new SpeechSynthesisUtterance(workoutCount.toString());
+                        window.speechSynthesis.speak(msg);
+                    }
+                    
+                    flashScreen();
+                    resetWarnings();
+                }
+                upPosition = true;
+                downPosition = false;
+            }
+        }
+        
+        function inPushupDownPosition() {
+            if (!poses || poses.length === 0) return;
+            
+            const settings = difficultySettings.pushups[difficulty];
+            let elbowAboveNose = true;
+            
+            if (settings.requireElbowAboveNose) {
+                const nose = poses[0].keypoints[0];
+                const leftElbow = poses[0].keypoints[7];
+                
+                if (nose.score > 0.3 && leftElbow.score > 0.3) {
+                    elbowAboveNose = nose.y > leftElbow.y;
+                }
+            }
+            
+            const goodForm = !highlightBack && elbowAboveNose;
+            const correctAngle = Math.abs(elbowAngle) > settings.downAngleMin && 
+                               Math.abs(elbowAngle) < settings.downAngleMax;
+            
+            if (goodForm && correctAngle) {
+                if (upPosition && !downPosition && voiceEnabled) {
+                    let msg = new SpeechSynthesisUtterance('Up');
+                    window.speechSynthesis.speak(msg);
+                }
+                downPosition = true;
+                upPosition = false;
+                document.getElementById('status').textContent = 'Down position detected';
+            }
+        }
+        
+        // SIMPLE SHOULDER-BASED SQUAT DETECTION
+        function updateShoulderSquatMetrics() {
+            if (!poses || poses.length === 0) return;
+            
+            // Get shoulder positions (keypoints 5 = left shoulder, 6 = right shoulder)
+            const leftShoulder = poses[0].keypoints[5];
+            const rightShoulder = poses[0].keypoints[6];
+            
+            if (leftShoulder.score > 0.5 && rightShoulder.score > 0.5) {
+                // Calculate average shoulder height (lower Y = higher in image)
+                const avgShoulderY = (leftShoulder.y + rightShoulder.y) / 2;
+                shoulderHeight = avgShoulderY;
+                
+                // Initialize baseline if needed
+                if (initialShoulderHeight === 0) {
+                    initialShoulderHeight = shoulderHeight;
+                    lowestShoulderHeight = shoulderHeight;
+                }
+            }
+        }
+        
+        function processShoulderSquatMovement() {
+            if (initialShoulderHeight === 0 || !poses || poses.length === 0) return;
+            
+            const settings = difficultySettings.squats[difficulty];
+            const shoulderDrop = shoulderHeight - initialShoulderHeight;
+            
+            // Simple squat detection: down at 500+ pixels, count when reversed
+            if (shoulderDrop >= settings.minShoulderDrop && !downPosition) {
+                // Shoulder dropped more than 500 pixels - mark as down
+                downPosition = true;
+                upPosition = false;
+                document.getElementById('status').textContent = 'Down position detected';
+                
+                if (voiceEnabled) {
+                    let msg = new SpeechSynthesisUtterance('Up');
+                    window.speechSynthesis.speak(msg);
+                }
+            } else if (downPosition && shoulderDrop < (settings.minShoulderDrop - 100)) {
+                // Shoulders reversed and came back up - count the rep
+                workoutCount++;
+                document.getElementById('count').textContent = workoutCount;
+                document.getElementById('status').textContent = `Squat complete! Total: ${workoutCount}`;
+                
+                // Log count update in JSON format
+                logCount();
+                
+                if (voiceEnabled) {
+                    let msg = new SpeechSynthesisUtterance(workoutCount.toString());
+                    window.speechSynthesis.speak(msg);
+                }
+                
+                flashScreen();
+                
+                // Reset for next squat
+                upPosition = true;
+                downPosition = false;
+                resetWarnings();
+            }
+        }
+        
+        // Shared functions
+        function updateBackAngle() {
+            if (!poses || poses.length === 0) return;
+            
+            const leftShoulder = poses[0].keypoints[5];
+            const leftHip = poses[0].keypoints[11];
+            const leftKnee = poses[0].keypoints[13];
+            
+            if (leftKnee.score > 0.3 && leftHip.score > 0.3 && leftShoulder.score > 0.3) {
+                let angle = (
+                    Math.atan2(leftKnee.y - leftHip.y, leftKnee.x - leftHip.x) - 
+                    Math.atan2(leftShoulder.y - leftHip.y, leftShoulder.x - leftHip.x)
+                ) * (180 / Math.PI);
+                
+                angle = angle % 180;
+                backAngle = angle;
+                
+                // Simplified back angle check
+                if ((backAngle < 15) || (backAngle > 165)) {
+                    highlightBack = false;
+                    document.getElementById('status').classList.remove('back-warning');
+                } else {
+                    highlightBack = true;
+                    document.getElementById('status').classList.add('back-warning');
+                    
+                    if (!backWarningGiven && voiceEnabled) {
+                        let msg = new SpeechSynthesisUtterance('Keep your back straight');
+                        window.speechSynthesis.speak(msg);
+                        backWarningGiven = true;
+                    }
+                }
+            }
+        }
+        
+        function resetWarnings() {
+            backWarningGiven = false;
+            formWarningGiven = false;
+            document.getElementById('status').classList.remove('back-warning', 'form-warning');
+        }
+        
+        function updateDebugDisplay() {
+            if (workoutType === 'pushups') {
+                document.getElementById('pushup-debug').style.display = 'block';
+                document.getElementById('squat-debug').style.display = 'none';
+                document.getElementById('elbow-angle').textContent = Math.round(elbowAngle);
+                document.getElementById('back-angle').textContent = Math.round(backAngle);
+            } else {
+                document.getElementById('pushup-debug').style.display = 'none';
+                document.getElementById('squat-debug').style.display = 'block';
+                document.getElementById('shoulder-height').textContent = Math.round(shoulderHeight);
+                document.getElementById('shoulder-drop').textContent = Math.round(shoulderHeight - initialShoulderHeight);
+                document.getElementById('down-position').textContent = downPosition ? 'YES' : 'NO';
+            }
+            
+            document.getElementById('position').textContent = upPosition ? 'UP' : downPosition ? 'DOWN' : 'NEUTRAL';
+            document.getElementById('video-dims').textContent = `${videoWidth}x${videoHeight}`;
+            document.getElementById('canvas-dims').textContent = `${canvasWidth}x${canvasHeight}`;
+        }
+        
+        function flashScreen() {
+            push();
+            fill(0, 255, 0, 80);
+            rect(0, 0, canvasWidth, canvasHeight);
+            pop();
+        }
+        
+        // UI Control functions
+        function toggleWorkoutType() {
+            workoutType = workoutType === 'pushups' ? 'squats' : 'pushups';
+            
+            document.getElementById('workout-type').textContent = workoutType.toUpperCase();
+            document.getElementById('workout-btn').textContent = 
+                workoutType === 'pushups' ? 'Switch to Squats' : 'Switch to Pushups';
+            
+            resetCounter();
+            
+            if (voiceEnabled) {
+                let msg = new SpeechSynthesisUtterance(`Switched to ${workoutType}`);
+                window.speechSynthesis.speak(msg);
+            }
+        }
+        
+        function resetCounter() {
+            workoutCount = 0;
+            upPosition = false;
+            downPosition = false;
+            initialShoulderHeight = 0;
+            lowestShoulderHeight = 0;
+            resetWarnings();
+            document.getElementById('count').textContent = '0';
+            document.getElementById('status').textContent = `Counter reset! Start doing ${workoutType}!`;
+        }
+        
+        function togglePose() {
+            showPose = !showPose;
+        }
+        
+        function toggleDebug() {
+            showDebug = !showDebug;
+            document.getElementById('debug').style.display = showDebug ? 'block' : 'none';
+        }
+        
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            document.getElementById('voice-status').textContent = voiceEnabled ? 'ON' : 'OFF';
+        }
+        
+        function windowResized() {
+            canvasWidth = window.innerWidth;
+            canvasHeight = window.innerHeight;
+            resizeCanvas(canvasWidth, canvasHeight);
+            calculateTransformations();
+        }
+        
+        // Prevent zoom on double tap (webkit specific)
+        document.addEventListener('touchstart', function(event) {
+            if (event.touches.length > 1) {
+                event.preventDefault();
+            }
+        });
+        
+        let lastTouchEnd = 0;
+        document.addEventListener('touchend', function(event) {
+            const now = (new Date()).getTime();
+            if (now - lastTouchEnd <= 300) {
+                event.preventDefault();
+            }
+            lastTouchEnd = now;
+        }, false);
+    </script>
+</body>
+</html>
