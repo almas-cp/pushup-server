@@ -338,6 +338,22 @@
         let workoutType = 'pushups'; // 'pushups' or 'squats'
         let difficulty = 'easy'; // Only easy mode available
         
+        // Mode detection
+        let appMode = 'workout'; // 'workout' or 'calibrate'
+        
+        // Calibration variables
+        let calibrationPhase = 'countdown'; // 'countdown', 'calibrating', 'complete'
+        let calibrationCountdown = 3;
+        let calibrationData = [];
+        let calibrationStartTime = 0;
+        let calibrationDuration = 10000; // 10 seconds of calibration
+        let measuredMovements = {
+            maxShoulderDrop: 0,
+            minShoulderDrop: 999999,
+            maxElbowAngle: 0,
+            minElbowAngle: 999999
+        };
+        
         // Shared variables
         let upPosition = false;
         let downPosition = false;
@@ -382,21 +398,41 @@
             '11,13': 'm', '13,15': 'm', '12,14': 'c', '14,16': 'c'
         };
         
-        // Parse URL parameters to set exercise type
+        // Parse URL parameters to set exercise type, mode, and thresholds
         function parseUrlParameters() {
             const urlParams = new URLSearchParams(window.location.search);
             const exercise = urlParams.get('exercise');
+            const mode = urlParams.get('mode');
+            const threshold = urlParams.get('threshold');
             
+            // Detect mode (calibrate or workout)
+            if (mode === 'calibrate' || window.location.pathname.includes('calibrate')) {
+                appMode = 'calibrate';
+            }
+            
+            // Set exercise type
             if (exercise === 'push-up') {
                 workoutType = 'pushups';
             } else if (exercise === 'squat') {
                 workoutType = 'squats';
             }
             
+            // Apply custom threshold if provided
+            if (threshold && !isNaN(threshold)) {
+                if (workoutType === 'squats') {
+                    difficultySettings.squats.easy.minShoulderDrop = parseInt(threshold);
+                } else if (workoutType === 'pushups') {
+                    // For pushups, we could apply to angle thresholds
+                    difficultySettings.pushups.easy.downAngleMax = Math.min(110, parseInt(threshold));
+                }
+            }
+            
             // Update UI to reflect the exercise type
-            document.getElementById('workout-type').textContent = workoutType.toUpperCase();
-            document.getElementById('workout-btn').textContent = 
-                workoutType === 'pushups' ? 'Switch to Squats' : 'Switch to Pushups';
+            if (appMode === 'workout') {
+                document.getElementById('workout-type').textContent = workoutType.toUpperCase();
+                document.getElementById('workout-btn').textContent = 
+                    workoutType === 'pushups' ? 'Switch to Squats' : 'Switch to Pushups';
+            }
         }
         
         // Log count updates in JSON format
@@ -408,12 +444,69 @@
             console.log(JSON.stringify(logData));
         }
         
+        // Initialize calibration UI
+        function initializeCalibrationUI() {
+            // Hide workout controls
+            document.querySelector('.controls-left').style.display = 'none';
+            document.querySelector('.controls').style.display = 'none';
+            
+            // Update counter display for calibration
+            document.querySelector('.counter-display').innerHTML = `
+                <div class="workout-info">
+                    CALIBRATION MODE - ${workoutType.toUpperCase()}
+                </div>
+                <div id="calibration-status">Get ready...</div>
+            `;
+            
+            // Start countdown
+            startCalibrationCountdown();
+        }
+        
+        // Start calibration countdown
+        function startCalibrationCountdown() {
+            if (calibrationCountdown > 0) {
+                document.getElementById('calibration-status').textContent = `Starting in ${calibrationCountdown}...`;
+                document.getElementById('status').textContent = `Get ready to do ${workoutType}! Starting in ${calibrationCountdown}...`;
+                
+                if (voiceEnabled) {
+                    let msg = new SpeechSynthesisUtterance(calibrationCountdown.toString());
+                    window.speechSynthesis.speak(msg);
+                }
+                
+                calibrationCountdown--;
+                setTimeout(startCalibrationCountdown, 1000);
+            } else {
+                startCalibration();
+            }
+        }
+        
+        // Start the calibration process
+        function startCalibration() {
+            calibrationPhase = 'calibrating';
+            calibrationStartTime = Date.now();
+            measuredMovements = {
+                maxShoulderDrop: 0,
+                minShoulderDrop: 999999,
+                maxElbowAngle: 0,
+                minElbowAngle: 999999
+            };
+            
+            document.getElementById('calibration-status').textContent = 'Calibrating...';
+            document.getElementById('status').textContent = `Perform ${workoutType} normally for ${calibrationDuration/1000} seconds. We're measuring your movements.`;
+            
+            if (voiceEnabled) {
+                let msg = new SpeechSynthesisUtterance(`Start doing ${workoutType} now. We're calibrating.`);
+                window.speechSynthesis.speak(msg);
+            }
+        }
+        
         async function setup() {
             // Parse URL parameters first
             parseUrlParameters();
             
             if (voiceEnabled && 'speechSynthesis' in window) {
-                let msg = new SpeechSynthesisUtterance('Loading workout counter, please wait...');
+                const message = appMode === 'calibrate' ? 'Loading calibration mode, please wait...' : 'Loading workout counter, please wait...';
+                let msg = new SpeechSynthesisUtterance(message);
                 window.speechSynthesis.speak(msg);
             }
             
@@ -487,7 +580,12 @@
                 
                 modelReady = true;
                 document.getElementById('loading').style.display = 'none';
-                document.getElementById('status').textContent = `Ready! Start doing ${workoutType}!`;
+                
+                if (appMode === 'calibrate') {
+                    initializeCalibrationUI();
+                } else {
+                    document.getElementById('status').textContent = `Ready! Start doing ${workoutType}!`;
+                }
                 
             } catch (error) {
                 console.error('Error initializing pose detection:', error);
@@ -528,16 +626,124 @@
                     drawSkeleton();
                 }
                 
-                // Update based on workout type
-                if (workoutType === 'pushups') {
-                    updatePushupLogic();
-                } else if (workoutType === 'squats') {
-                    updateSquatLogic();
+                if (appMode === 'calibrate') {
+                    handleCalibrationMode();
+                } else {
+                    // Update based on workout type
+                    if (workoutType === 'pushups') {
+                        updatePushupLogic();
+                    } else if (workoutType === 'squats') {
+                        updateSquatLogic();
+                    }
                 }
                 
                 if (showDebug) {
                     updateDebugDisplay();
                 }
+            }
+        }
+        
+        // Handle calibration mode measurements
+        function handleCalibrationMode() {
+            if (calibrationPhase === 'calibrating') {
+                const currentTime = Date.now();
+                const elapsed = currentTime - calibrationStartTime;
+                
+                // Collect measurements during calibration
+                if (workoutType === 'squats') {
+                    updateShoulderSquatMetrics();
+                    const shoulderDrop = shoulderHeight - initialShoulderHeight;
+                    
+                    if (shoulderDrop > measuredMovements.maxShoulderDrop) {
+                        measuredMovements.maxShoulderDrop = shoulderDrop;
+                    }
+                    if (shoulderDrop < measuredMovements.minShoulderDrop) {
+                        measuredMovements.minShoulderDrop = shoulderDrop;
+                    }
+                } else if (workoutType === 'pushups') {
+                    updateArmAngle();
+                    
+                    if (Math.abs(elbowAngle) > measuredMovements.maxElbowAngle) {
+                        measuredMovements.maxElbowAngle = Math.abs(elbowAngle);
+                    }
+                    if (Math.abs(elbowAngle) < measuredMovements.minElbowAngle) {
+                        measuredMovements.minElbowAngle = Math.abs(elbowAngle);
+                    }
+                }
+                
+                // Update progress
+                const progress = Math.min(100, (elapsed / calibrationDuration) * 100);
+                document.getElementById('calibration-status').textContent = `Calibrating... ${Math.round(progress)}%`;
+                
+                // Check if calibration is complete
+                if (elapsed >= calibrationDuration) {
+                    completeCalibration();
+                }
+            }
+        }
+        
+        // Complete calibration and calculate optimal thresholds
+        function completeCalibration() {
+            calibrationPhase = 'complete';
+            
+            let calculatedThreshold;
+            let parameterName;
+            
+            if (workoutType === 'squats') {
+                // Calculate optimal shoulder drop threshold (80% of max measured movement)
+                calculatedThreshold = Math.round(measuredMovements.maxShoulderDrop * 0.8);
+                parameterName = 'minShoulderDrop';
+                
+                if (calculatedThreshold < 50) {
+                    calculatedThreshold = 200; // Fallback minimum
+                }
+            } else if (workoutType === 'pushups') {
+                // Calculate optimal elbow angle threshold for down position
+                calculatedThreshold = Math.round(measuredMovements.minElbowAngle * 1.2);
+                parameterName = 'downAngleMax';
+                
+                if (calculatedThreshold > 110) {
+                    calculatedThreshold = 95; // Fallback maximum
+                }
+            }
+            
+            // Display calibration results
+            const calibrationResults = {
+                exercise: workoutType,
+                parameter: parameterName,
+                threshold: calculatedThreshold,
+                measuredRange: workoutType === 'squats' ? 
+                    `${Math.round(measuredMovements.minShoulderDrop)} to ${Math.round(measuredMovements.maxShoulderDrop)} pixels` :
+                    `${Math.round(measuredMovements.minElbowAngle)}° to ${Math.round(measuredMovements.maxElbowAngle)}°`
+            };
+            
+            // Update UI with results
+            document.getElementById('calibration-status').innerHTML = `
+                <div style="color: #0f0; font-weight: bold;">Calibration Complete!</div>
+                <div style="font-size: 0.8em; margin-top: 10px;">
+                    Exercise: ${calibrationResults.exercise}<br/>
+                    Parameter: ${calibrationResults.parameter}<br/>
+                    Threshold: ${calibrationResults.threshold}<br/>
+                    Range: ${calibrationResults.measuredRange}
+                </div>
+            `;
+            
+            document.getElementById('status').innerHTML = `
+                Calibration complete! Use this URL with your optimal settings:<br/>
+                <span style="font-size: 0.8em; background: rgba(255,255,255,0.2); padding: 5px; border-radius: 4px;">
+                    ?exercise=${workoutType === 'pushups' ? 'push-up' : 'squat'}&threshold=${calculatedThreshold}
+                </span>
+            `;
+            
+            // Console output for easy copying
+            console.log('=== CALIBRATION RESULTS ===');
+            console.log(JSON.stringify(calibrationResults, null, 2));
+            console.log('=== USE THIS URL ===');
+            console.log(`${window.location.origin}${window.location.pathname}?exercise=${workoutType === 'pushups' ? 'push-up' : 'squat'}&threshold=${calculatedThreshold}`);
+            
+            if (voiceEnabled) {
+                let msg = new SpeechSynthesisUtterance('Calibration complete! Check the screen for your optimal settings.');
+                window.speechSynthesis.speak(msg);
             }
         }
         
